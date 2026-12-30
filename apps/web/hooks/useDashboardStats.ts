@@ -23,12 +23,21 @@ type DashboardStats = {
   patterns: PatternRow[];
 };
 
+async function loadStats(path: string) {
+  try {
+    return await fetcher(path);
+  } catch (cause) {
+    const reason = cause instanceof Error ? cause.message : 'request failed';
+    throw new Error(`Dashboard request ${path} failed: ${reason}`);
+  }
+}
+
 export function useDashboardStats() {
   const swr = useSWR<DashboardStats>('dashboard-stats', async () => {
     const [interviewsData, performanceData, patternsData] = await Promise.all([
-      fetcher('/api/interviews'),
-      fetcher('/api/agents/performance'),
-      fetcher('/api/agents/patterns'),
+      loadStats('/api/interviews'),
+      loadStats('/api/agents/performance'),
+      loadStats('/api/agents/patterns'),
     ]);
 
     return {

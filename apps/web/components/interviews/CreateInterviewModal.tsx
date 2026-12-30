@@ -33,8 +33,8 @@ const emptyForm: FormState = {
 
 const toErrorMessage = (err: unknown) => {
   if (!err || typeof err !== 'object') return 'An unexpected error occurred';
-  if ('details' in err && typeof (err as any).details === 'string') return (err as any).details;
-  if ('message' in err && typeof (err as any).message === 'string') return (err as any).message;
+  if ('details' in err && typeof err.details === 'string') return err.details;
+  if ('message' in err && typeof err.message === 'string') return err.message;
   return 'An unexpected error occurred';
 };
 
@@ -192,7 +192,7 @@ export function CreateInterviewModal({
 
         <div>
           <label className="block text-sm font-semibold" htmlFor="scheduledAt">
-            Scheduled date & time
+            Scheduled date &amp; time
           </label>
           <div className="mt-1">
             <Input
