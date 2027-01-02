@@ -57,6 +57,28 @@ export function Modal({
     lastActiveRef.current = document.activeElement as HTMLElement | null;
     lockBodyScroll();
 
+    const raf = requestAnimationFrame(() => {
+      const panel = panelRef.current;
+      if (!panel) return;
+
+      const focusable = panel.querySelector<HTMLElement>(
+        'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
+      );
+      (focusable || panel).focus();
+    });
+
+    return () => {
+      unlockBodyScroll();
+      cancelAnimationFrame(raf);
+
+      lastActiveRef.current?.focus?.();
+      lastActiveRef.current = null;
+    };
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         onOpenChange(false);
@@ -102,23 +124,8 @@ export function Modal({
 
     document.addEventListener('keydown', onKeyDown);
 
-    const raf = requestAnimationFrame(() => {
-      const panel = panelRef.current;
-      if (!panel) return;
-
-      const focusable = panel.querySelector<HTMLElement>(
-        'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
-      );
-      (focusable || panel).focus();
-    });
-
     return () => {
       document.removeEventListener('keydown', onKeyDown);
-      unlockBodyScroll();
-      cancelAnimationFrame(raf);
-
-      lastActiveRef.current?.focus?.();
-      lastActiveRef.current = null;
     };
   }, [open, onOpenChange]);
 
