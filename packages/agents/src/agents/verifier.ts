@@ -77,8 +77,8 @@ export class VerifierAgent extends BaseAgent {
   /**
    * Type guard to discriminate input types
    */
-  private isVerifierInput(input: any): input is VerifierInput {
-    return input && typeof input === 'object' && 'candidateTranscript' in input && 'contextKnowledge' in input;
+  private isVerifierInput(input: unknown): input is VerifierInput {
+    return input !== null && typeof input === 'object' && 'candidateTranscript' in input && 'contextKnowledge' in input;
   }
 
   /**
@@ -186,8 +186,8 @@ export class VerifierAgent extends BaseAgent {
     }
 
     // Validate analyzer output
-    if (typeof input.agentOutputs.analyzer.score !== 'number' || 
-        typeof input.agentOutputs.analyzer.confidence !== 'number') {
+    if (!Number.isFinite(input.agentOutputs.analyzer.score) ||
+        !Number.isFinite(input.agentOutputs.analyzer.confidence)) {
       throw new Error('Invalid analyzer output: score and confidence must be numbers');
     }
 
@@ -197,7 +197,7 @@ export class VerifierAgent extends BaseAgent {
     }
 
     // Validate scorer output
-    if (typeof input.agentOutputs.scorer.score !== 'number') {
+    if (!Number.isFinite(input.agentOutputs.scorer.score)) {
       throw new Error('Invalid scorer output: score must be a number');
     }
 
@@ -370,7 +370,7 @@ export class VerifierAgent extends BaseAgent {
 
       if (!factualResult.isAccurate) {
         confidenceScore -= VerifierAgent.CONFIDENCE_PENALTIES.FACTUAL_ERROR;
-        critiques.push(...factualResult.errors);
+        critiques.push(...new Set(factualResult.errors));
       }
 
       // Additional penalties
@@ -453,29 +453,23 @@ export class VerifierAgent extends BaseAgent {
    * Check if a fact is asserted positively (handling negations)
    */
   private checkPositiveAssertion(transcript: string, factWithNegation: string): boolean {
-    // Support multiple negation patterns
-    const patterns = [
-      /(.+?)\s+does not\s+(.+)/i,
-      /(.+?)\s+doesn't\s+(.+)/i,
-      /(.+?)\s+cannot\s+(.+)/i,
-      /(.+?)\s+can't\s+(.+)/i,
-      /(.+?)\s+is not\s+(.+)/i,
-      /(.+?)\s+isn't\s+(.+)/i,
-    ];
-
-    for (const pattern of patterns) {
-      const match = factWithNegation.match(pattern);
-      if (match) {
-        const [, subject, action] = match;
-        // Check if transcript asserts the opposite (positive assertion of negated fact)
-        const positivePattern = new RegExp(`${subject}\\s+(does|can|is)\\s+${action}`, 'i');
-        if (positivePattern.test(transcript)) {
-          return true;
-        }
-      }
+    // Match literal word sequences rather than compiling context text as a pattern.
+    const normalize = (s: string) => s.toLowerCase()
+      .replace(/\bdata\s+binding\b/g, 'binding')
+      .replace(/[^\p{L}\p{N}'-]+/gu, ' ').trim();
+    const parts = normalize(factWithNegation).match(
+      /^(.+?) (does not|doesn't|cannot|can't|is not|isn't) (.+)$/
+    );
+    if (!parts) return false;
+    const [, subject, negation, action] = parts;
+    const auxiliary = negation.startsWith('do') ? 'does' :
+      negation.startsWith('can') ? 'can' : 'is';
+    const phrases = [auxiliary + ' ' + action];
+    if (auxiliary === 'does' && action.startsWith('support ')) {
+      phrases.push('supports ' + action.slice('support '.length));
     }
-
-    return false;
+    const words = ' ' + normalize(transcript) + ' ';
+    return phrases.some(phrase => words.includes(' ' + subject + ' ' + phrase + ' '));
   }
 
   /**
@@ -494,14 +488,18 @@ export class VerifierAgent extends BaseAgent {
 
       const checks: VerificationCheck[] = [];
       
-      // Check consistency across agents
-      const confidences = agentOutputs.map(o => o.confidence);
-      const avgConfidence = confidences.reduce((a, b) => a + b, 0) / confidences.length;
-      checks.push({
-        name: 'confidence_consistency',
-        passed: confidences.every(c => Math.abs(c - avgConfidence) < 0.3),
-        message: 'Agent confidences are consistent',
-      });
+      // Agreement requires at least two measurements and cannot rescue low confidence.
+      if (agentOutputs.length > 1) {
+        const values = agentOutputs.map(o => o.confidence);
+        const mean = values.reduce((a, b) => a + b, 0) / values.length;
+        const passed = mean >= 0.7 && values.every(c =>
+          Number.isFinite(c) && c >= 0 && c <= 1 && Math.abs(c - mean) < 0.3);
+        checks.push({
+          name: 'confidence_consistency',
+          passed,
+          message: passed ? 'Agent confidences agree' : 'Low or inconsistent agent confidence',
+        });
+      }
 
       // Check for outliers
       const scores = agentOutputs
@@ -517,7 +515,7 @@ export class VerifierAgent extends BaseAgent {
         });
       }
 
-      const allChecksPassed = checks.every(c => c.passed);
+      const allChecksPassed = checks.length > 0 && checks.every(c => c.passed);
 
       return {
         verified: allChecksPassed,

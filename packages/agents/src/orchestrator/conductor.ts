@@ -83,8 +83,8 @@ export class ConductorAgent {
           questionId: context.questionId,
           transcript: context.transcript,
           duration: 0,
+          scores: analyzedOutput.result.scores,
         }],
-        scoringModel: { weights: {} },
         position: context.position,
       },
     });
@@ -130,7 +130,13 @@ export class ConductorAgent {
       analyzedOutput,
       taggedOutput,
       scoredOutput,
-      verifiedOutput as AgentOutput,
+      'confidence_score' in verifiedOutput ? {
+        type: 'VERIFIER',
+        result: verifiedOutput,
+        confidence: verifiedOutput.confidence_score,
+        shouldReflect: verifiedOutput.reflexion_required,
+        reflexionLoop: 0,
+      } : verifiedOutput,
     ]);
 
     return {
@@ -181,7 +187,7 @@ export class ConductorAgent {
   private mapToAnalyzerOutput(output: AgentOutput): AnalyzerOutput {
     const result = output.result || {};
     return {
-      score: result.score || result.overallScore || output.confidence || 0,
+      score: result.score ?? result.overallScore ?? output.confidence,
       confidence: output.confidence,
       analysis: result.analysis || result.summary || JSON.stringify(result),
     };
@@ -193,7 +199,7 @@ export class ConductorAgent {
   private mapToTaggerOutput(output: AgentOutput): TaggerOutput {
     const result = output.result || {};
     return {
-      tags: result.tags || [],
+      tags: result.tags ?? result.skillTags ?? [],
       confidence: output.confidence,
     };
   }
@@ -204,8 +210,9 @@ export class ConductorAgent {
   private mapToScorerOutput(output: AgentOutput): ScorerOutput {
     const result = output.result || {};
     return {
-      score: result.overallScore || result.score || 0,
-      breakdown: result.scores || {},
+      // ScorerAgent emits 0–100; the verifier consumes 0–10.
+      score: result.overallScore != null ? result.overallScore / 10 : (result.score ?? 0),
+      breakdown: result.componentScores ?? result.scores ?? {},
     };
   }
 
